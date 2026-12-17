@@ -1,0 +1,77 @@
+name: Doomsday seat watch
+
+on:
+  schedule:
+    - cron: "*/5 * * * *" # every 5 minutes (GitHub may start runs late)
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "What to run"
+        type: choice
+        default: watch
+        options:
+          - watch # one normal check (sends alerts)
+          - show # print what the bot reads on the live site, send nothing
+          - test-discord # send one test message
+
+# One run at a time, so the memory file is never written twice at once.
+concurrency:
+  group: watch
+  cancel-in-progress: false
+
+permissions:
+  contents: write # lets the job save state/state.json back to the repository
+
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    env:
+      TZ: Asia/Dhaka
+      DISCORD_BOT_TOKEN: ${{ secrets.DISCORD_BOT_TOKEN }}
+      DISCORD_USER_ID: ${{ secrets.DISCORD_USER_ID }}
+      DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+      BOT_CONTACT: ${{ secrets.BOT_CONTACT }}
+      FROM_DATE: ${{ vars.FROM_DATE }}
+      TO_DATE: ${{ vars.TO_DATE }}
+      BRANCHES: ${{ vars.BRANCHES }}
+      LOUD_SELLING_OUT: ${{ vars.LOUD_SELLING_OUT }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - run: pip install -r requirements.txt
+
+      - name: Cache the browser
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('requirements.txt') }}
+
+      - run: playwright install --with-deps chromium
+
+      - name: Check
+        run: |
+          case "${{ github.event.inputs.mode || 'watch' }}" in
+            show)         python watcher.py --show ;;
+            test-discord) python watcher.py --test-discord ;;
+            *)            python watcher.py --once ;;
+          esac
+
+      - name: Save memory
+        if: ${{ (github.event.inputs.mode || 'watch') == 'watch' }}
+        run: |
+          git config user.name "seat-watch-bot"
+          git config user.email "seat-watch-bot@users.noreply.github.com"
+          git add state/state.json
+          if git diff --cached --quiet; then
+            echo "nothing changed"
+          else
+            git commit -m "update state"
+            git pull --rebase --autostash
+            git push
+          fi
