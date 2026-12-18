@@ -1,7 +1,7 @@
 {
  "bd_release": null,
- "blind": 2,
- "blind_alerted": false,
+ "blind": 3,
+ "blind_alerted": true,
  "label": null,
  "last_heartbeat": "",
  "shows": {},
